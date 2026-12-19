@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "title": "智能提示词增强",
+    "description": "结合会话上下文，在发送前智能优化输入框中的提示词。上下文预算与输出上限都可在设置面板调整。",
+    "detail": "docs/DETAIL.md"
+  },
+  "settings": {
+    "maxContextTokens": {
+      "label": "最大上下文 token",
+      "hint": "默认 128000，可填 1024–1000000。只约束拼进 system 的会话上下文片段；固定提示词与当前草稿不计入。"
+    },
+    "maxOutputTokens": {
+      "label": "最大输出 token",
+      "hint": "默认 8192，可填 1024–32768。按服务商的输出上限填写。"
+    }
+  }
+}

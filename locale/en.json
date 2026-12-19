@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "title": "Prompt Enhancer",
+    "description": "Rewrite the current draft into a clearer prompt using conversation context. Both the context budget and the output limit are configurable in the settings panel.",
+    "detail": "docs/DETAIL.md"
+  },
+  "settings": {
+    "maxContextTokens": {
+      "label": "Max context tokens",
+      "hint": "Default 128000, allowed 1024-1000000. It only bounds the conversation context injected into the system prompt; the fixed prompt and the current draft are not counted."
+    },
+    "maxOutputTokens": {
+      "label": "Max output tokens",
+      "hint": "Default 8192, allowed 1024-32768. Set it to the provider's output limit."
+    }
+  }
+}
