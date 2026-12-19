@@ -1,0 +1,30 @@
+{
+  "id": "dsh-prompt-enhancer",
+  "name": "提示词增强",
+  "version": "1.8.4",
+  "description": "把输入框里的草稿改写成更明确、可直接执行的任务指令；模型服务与 DSH 端共用同一份配置。",
+  "icon": "icon.svg",
+  "engines": { "codexpp": 1 },
+  "renderer": ["codexpp/renderer.js"],
+  "permissions": {
+    "routes": []
+  },
+  "backend": {
+    "script": "codexpp/backend.mjs",
+    "provides": ["codex.rawContext"]
+  },
+  "config": {
+    "shortcut": {
+      "type": "string",
+      "title": "快捷键",
+      "description": "必须带修饰键，例如 Mod+Alt+S。留空则不注册快捷键。",
+      "default": "Mod+Alt+S"
+    },
+    "rawContextEnabled": {
+      "type": "boolean",
+      "title": "启用原始上下文服务",
+      "description": "关闭后增强器自动回退到 sessionQuery / DOM 上下文。",
+      "default": true
+    }
+  }
+}

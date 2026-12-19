@@ -107,4 +107,56 @@ anthropic-*/openai-beta/session_id）、头数与长度上限、拒绝含 CRLF �
 
 `client.js` 可用最小浏览器 + 最小 React 替身在 Node 里加载并驱动全链路
 （点击 → 轮数弹窗 → 代理请求 → 回填 → 还原 → 引用卡片闸门 → 400 降级 →
-直连兜底 → 取消），断言覆盖槽位/命令注册契约与上述行为。
+  直连兜底 → 取消），断言覆盖槽位/命令注册契约与上述行为。
+
+## Codex++ 适配（1.7.0）
+
+本目录同时是一个 Codex++ 拓展包：`codexpp.json` 提供清单，`codexpp/` 下是新增的
+Codex++ 适配层，DSH 形态（`index.js` / `client.js` / `cordis.patch.yml` / `locale` /
+`icon.svg`）一律不动。
+
+| 文件 | 作用 |
+| --- | --- |
+| `codexpp.json` | Codex++ 清单：`id` / `name` / `version` / `description` / `icon` / `engines.codexpp` / `renderer` / `settings.page` / `permissions.routes` / `config` |
+| `codexpp/renderer.js` | 注入 Codex 渲染进程：注册输入区按钮、`/enhance` 命令、快捷键；读取当前草稿 → 调模型 → 原地替换草稿 |
+| `codexpp/settings.html` | 拓展设置页（快捷键 / 模型 / 附加要求），用 `window.codexPlusManager.config` 读写 |
+
+### 与 DSH 形态的差异
+
+- **模型通道**：DSH 版让用户自己填 API 地址与 Key，经同源代理 `POST
+  /dsh-prompt-enhancer/proxy` 转发；Codex 侧改用 Codex++ 的 `ctx.llm.complete`
+  （Codex 当前供应商与模型），因此**不需要 API Key、不需要代理路由**，
+  `permissions.routes` 为空。代价是必须走 Codex 自己的额度。
+- **会话上下文**：DSH 版会把最近若干轮会话拼进 `system`（`<conversation_context>`，
+  受「最大上下文 token」约束）。Codex 侧第一版只增强**当前草稿**，不注入历史 ——
+  仍然保留 `SYSTEM_PROMPT` 里关于「上下文只是参考、不是任务清单」的约束，
+  所以行为在「不跨轮引用」的前提下等价。
+- **提示词**：`SYSTEM_PROMPT`、`<current_draft>` 包装句、输出清洗（去「优化后的提示词：」
+  前缀、去整体围栏、丢弃模型自述行）均与 `client.js` 同源，改动需两边同步。
+
+### 安全降级
+
+`renderer.js` 外层判断 `codexPlus.extension` 是否存在，内层对每个注册项单独
+`try/catch`：缺少 `ctx.llm`、`ctx.registerShortcut` 等 API 时只少一个入口并留
+`console.warn`，不向 Codex 页面抛错。草稿为空 / 过长（> 20000 字符）直接提示；
+模型返回空或明显是「助手口吻」的输出时判为无效，**保持原草稿不变**。
+
+### 1.7.0 的变化（配置与 DSH 完全同一份）
+
+- **不再有 Codex++ 专用模型设置**：`codexpp.json` 删掉了 `model` / `extraInstructions` /
+  `keepOriginalOnFailure` 三项，`codexpp/settings.html` 也一并删除（`settings.page` 已从清单移除）。
+  管理器里只剩「快捷键」这一项平台能力配置。
+- **同一份配置、同一个入口**：模型服务（协议 / API 地址 / Key / 模型 / 最大输出 token /
+  最大上下文 token / 记住密钥）写在 Codex 页面里的配置面板，键与 DSH 完全相同
+  （`leila.smartPromptEnhancer.config.v1` + `leila.smartPromptEnhancer.key.v1`），
+  打开方式也一样：点星形按钮增强，**右键**（或面板里的入口）打开配置。
+- **按钮位置**：插在输入区「模型选择器」左边，外观沿用周边按钮。
+- **请求路径**：先直连 `fetch`，被 CORS/网络拦下时退回新增的 `codexpp/backend.mjs`
+  转发（与 DSH 的同源代理同一职责，防护也一致：只 POST、只 http/https、头白名单、
+  体积与并发上限、70 秒超时、不落盘密钥）。不再走 `ctx.llm`。
+
+### 1.7.1
+
+- **去掉「记住密钥」**（Codex++ 端与 DSH 端 `client.js` 同步修改）：面板不再有该勾选项，
+  API Key 一律写入 `localStorage` 的 `leila.smartPromptEnhancer.key.v1`，打开面板时直接带出；
+  `sessionStorage` 分支已整体删除，「清除」会一并删掉已保存的 Key。

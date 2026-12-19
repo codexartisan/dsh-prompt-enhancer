@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-prompt-enhancer",
-  "version": "1.5.0",
+  "version": "1.8.4",
   "private": true,
   "type": "module",
   "description": "Context-aware prompt enhancement for the DSH composer (port of codexpp-prompt-enhancer v1.4.3)",
@@ -16,7 +16,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "codexpp.json",
+    "codexpp"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.4"

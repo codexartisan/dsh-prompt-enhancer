@@ -19,8 +19,8 @@
 //   fall back to the copy panel instead of setDraft;
 // - per-session handles: toolbar buttons and /enhance address their own
 //   composer instead of a single global one;
-// - the API key is stored in sessionStorage by default ("记住 API Key" opts
-//   into localStorage), with a clear-config action in the settings panel.
+// - the API key is always persisted to localStorage (no session-only mode),
+//   with a clear-config action in the settings panel that also drops the key.
 
 window.__ModuleLoader__.load({
   id: '@local/dsh-prompt-enhancer',
@@ -73,7 +73,7 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
     const CONTEXT_TOKENS_MAX = 1000000;
     const CONTEXT_SCAN_LIMIT = 200; // 只扫描最近 200 个会话节点，超长会话不全量映射
     const STORE = 'leila.smartPromptEnhancer.config.v1';
-    const KEY_STORE = 'leila.smartPromptEnhancer.key.v1'; // API Key 独立存储（默认 sessionStorage）
+    const KEY_STORE = 'leila.smartPromptEnhancer.key.v1'; // API Key 独立存储（始终 localStorage）
     const OUTPUT_TOKENS = 4096; // 输出预算下限：短草稿也不低于此值
     const OUTPUT_TOKENS_CAP = 32768; // 输出预算绝对上限（配置夹取与截断重试的共同边界）
     const TEST_OUTPUT_TOKENS = 128; // 连接测试允许推理模型先消耗 reasoning，再返回最终文本
@@ -184,16 +184,14 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
 
     // -------------------------------------------------------------- config (verbatim)
 
-    // API Key 默认只存 sessionStorage（关掉页面即失效）；勾选“记住 API Key”
-    // 才写入 localStorage。其余配置仍存 localStorage。旧版本内联在 STORE 里的
-    // Key 仍可读出，保存时迁移到独立存储。
+    // API Key 一律存 localStorage（与 Codex++ 端一致，不再有“仅本次会话”分支）。
+    // 其余配置仍存 STORE。旧版本内联在 STORE 里的 Key 仍可读出，保存时迁移到
+    // 独立存储。
     function readApiKey(input) {
       const raw = input && typeof input === 'object' ? input : {};
       if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) return raw.apiKey.trim();
       try {
-        const stored = raw.rememberKey
-          ? localStorage.getItem(KEY_STORE)
-          : sessionStorage.getItem(KEY_STORE);
+        const stored = localStorage.getItem(KEY_STORE);
         return typeof stored === 'string' ? stored.trim() : '';
       } catch { return ''; }
     }
@@ -233,31 +231,22 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
         model: typeof input.model === 'string' ? input.model.trim() : '',
         maxOutputTokens: clampMaxOutput(input.maxOutputTokens),
         maxContextTokens: clampContextTokens(input.maxContextTokens),
-        rememberKey: !!input.rememberKey,
       };
     }
 
     function persistConfig(next) {
       const { apiKey, ...rest } = next;
-      localStorage.setItem(STORE, JSON.stringify({ ...rest, rememberKey: !!next.rememberKey }));
+      localStorage.setItem(STORE, JSON.stringify(rest));
       if (apiKey) {
-        if (next.rememberKey) {
-          sessionStorage.removeItem(KEY_STORE);
-          localStorage.setItem(KEY_STORE, apiKey);
-        } else {
-          localStorage.removeItem(KEY_STORE);
-          sessionStorage.setItem(KEY_STORE, apiKey);
-        }
+        localStorage.setItem(KEY_STORE, apiKey);
       } else {
         localStorage.removeItem(KEY_STORE);
-        sessionStorage.removeItem(KEY_STORE);
       }
     }
 
     function clearStoredConfig() {
       localStorage.removeItem(STORE);
       localStorage.removeItem(KEY_STORE);
-      sessionStorage.removeItem(KEY_STORE);
       config = normalizeConfig({});
     }
     const configured = () => !!(config.baseUrl && config.apiKey && config.model);
@@ -1382,7 +1371,6 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
       const [maxContextTokens, setMaxContextTokens] = useState(
         String(config.maxContextTokens || CONTEXT_TOKENS_DEFAULT),
       );
-      const [rememberKey, setRememberKey] = useState(!!config.rememberKey);
       const [visible, setVisible] = useState(false);
       const [status, setStatus] = useState('');
       const [testing, setTesting] = useState(false);
@@ -1395,7 +1383,6 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
           model: model.trim(),
           maxOutputTokens: clampMaxOutput(maxOutputTokens),
           maxContextTokens: clampContextTokens(maxContextTokens),
-          rememberKey,
         });
       const onTest = async () => {
         if (testJob) {
@@ -1514,16 +1501,6 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
         React.createElement(
           'label',
           null,
-          '记住 API Key（不勾选则只保存在当前标签页，关闭页面即失效）',
-          React.createElement('input', {
-            type: 'checkbox',
-            checked: rememberKey,
-            onChange: (event) => setRememberKey(event.target.checked),
-          }),
-        ),
-        React.createElement(
-          'label',
-          null,
           '最大输出 token（1024–32768，按服务商上限填写）',
           React.createElement('input', {
             type: 'number',
@@ -1577,7 +1554,6 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
                 setBaseUrl('');
                 setModel('');
                 setMaxOutputTokens(String(config.maxOutputTokens || 8192));
-                setRememberKey(false);
                 setStatus('已清除本地配置与 API Key');
               },
             },
