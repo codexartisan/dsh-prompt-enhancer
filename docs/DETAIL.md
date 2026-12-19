@@ -117,7 +117,7 @@ Codex++ 适配层，DSH 形态（`index.js` / `client.js` / `cordis.patch.yml` /
 
 | 文件 | 作用 |
 | --- | --- |
-| `codexpp.json` | Codex++ 清单：`id` / `name` / `version` / `description` / `icon` / `engines.codexpp` / `renderer` / `settings.page` / `permissions.routes` / `config` |
+| `codexpp.json` | Codex++ 清单：`id` / `name` / `version` / `author` / `repository` / `description` / `icon` / `engines.codexpp` / `renderer` / `permissions.routes` / `backend.script` / `backend.provides` / `config` |
 | `codexpp/renderer.js` | 注入 Codex 渲染进程：注册输入区按钮、`/enhance` 命令、快捷键；读取当前草稿 → 调模型 → 原地替换草稿 |
 | `codexpp/settings.html` | 拓展设置页（快捷键 / 模型 / 附加要求），用 `window.codexPlusManager.config` 读写 |
 
