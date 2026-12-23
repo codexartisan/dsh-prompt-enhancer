@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-prompt-enhancer",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "private": true,
   "type": "module",
   "description": "Context-aware prompt enhancement for the DSH composer (port of codexpp-prompt-enhancer v1.4.3)",

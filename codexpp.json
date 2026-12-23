@@ -1,7 +1,7 @@
 {
   "id": "dsh-prompt-enhancer",
   "name": "提示词增强",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "author": "codexartisan",
   "repository": "https://github.com/codexartisan/dsh-prompt-enhancer",
   "description": "把输入框里的草稿改写成更明确、可直接执行的任务指令；模型服务与 DSH 端共用同一份配置。",

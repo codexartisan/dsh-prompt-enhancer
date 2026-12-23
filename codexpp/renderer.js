@@ -30,6 +30,9 @@ if (typeof codexPlus === "object" && codexPlus && typeof codexPlus.extension ===
     // 本插件紧跟在它后面；截图没装时直接跟在麦克风后面。
     const MIC_LABEL = /语音|麦克风|录音|听写|voice|microphone|\bmic\b|dictation|speech/i;
     const SHOT_SELECTOR = "[data-dsh-screenshot-trigger]";
+    // 本插件自己的触发节点属性：截图按钮用它认出本插件，反过来这里找锚点时
+    // 也必须排除它，避免两个插件互为锚点、跟随彼此的错误位置。
+    const OWN_ATTR = "data-dsh-prompt-enhancer-trigger";
 
     // ---- 与 DSH client.js 同源的常量（改这里要同步改那边）----
     const STORE = "leila.smartPromptEnhancer.config.v1";
@@ -81,6 +84,7 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
     let panelState = null;
     let fallbackTimer = null;
     let fallbackInstalled = false;
+    let readyRetryTimer = null;
     // 状态机：idle → busy → ok / fail / info → idle
     const PHASE = Object.freeze({ IDLE: "idle", BUSY: "busy", OK: "ok", FAIL: "fail", INFO: "info" });
     const TIMEOUT_MS = 90_000;      // 超过这个时间按“超时”收尾，按钮不会卡在 busy
@@ -630,12 +634,20 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
 
     // ---- 定位：模型选择器 ----
     function findModelButton() {
+      // 输入框工具行的合法搜索范围：必须先找到编辑器并回到 composer 容器。
+      // 找不到编辑器就返回 null——绝不退回 document 全局搜索，否则「模型」
+      // 会被认到界面其他区域的同名按钮上，图标就被挂到完全无关的位置。
       const editor = findEditor();
-      const scope = editor?.closest("[data-codex-composer-root], [data-composer-card], form") || document;
-      const buttons = [...scope.querySelectorAll("button")].filter((button) => {
-        const rect = button.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-      });
+      const scope = editor ? editor.closest("[data-codex-composer-root], [data-composer-card], form") : null;
+      if (!scope) return null;
+      // 实测（CDP）：模型/推理选择器是 button[data-composer-navigation-target="reasoning"]，
+      // 无「模型」aria-label，可见文案是模型名 + 推理档位。属性匹配优先，
+      // 文案启发式只作改版兜底。
+      const byReasoning = scope.querySelector('button[data-composer-navigation-target="reasoning"]');
+      if (byReasoning && byReasoning.getBoundingClientRect().width > 0) return byReasoning;
+      const buttons = [...scope.querySelectorAll("button")]
+        .filter((button) => !button.hasAttribute(OWN_ATTR) && !button.hasAttribute("data-dsh-screenshot-trigger") &&
+          button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0);
       const byData = buttons.find((button) => {
         for (const attr of button.attributes) {
           if (attr.name.startsWith("data-") && MODEL_LABEL.test(attr.name)) return true;
@@ -658,11 +670,18 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
 
     function findMicButton() {
       const editor = findEditor();
-      const scope = editor?.closest("[data-codex-composer-root], [data-composer-card], form") || document;
-      const buttons = [...scope.querySelectorAll("button")].filter((button) => {
-        const rect = button.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-      });
+      const scope = editor ? editor.closest("[data-codex-composer-root], [data-composer-card], form") : null;
+      if (!scope) return null;
+      // 实测（CDP）：麦克风是 Codex++ 内建听写按钮 button[data-dictation-action]，
+      // aria-label=「语音输入」，位于 .codex-plus-dictation-controls 内。
+      const byDictation = scope.querySelector("button[data-dictation-action]");
+      if (byDictation && byDictation.getBoundingClientRect().width > 0 &&
+          !byDictation.hasAttribute(OWN_ATTR) && !byDictation.hasAttribute("data-dsh-screenshot-trigger")) {
+        return byDictation;
+      }
+      const buttons = [...scope.querySelectorAll("button")]
+        .filter((button) => !button.hasAttribute(OWN_ATTR) && !button.hasAttribute("data-dsh-screenshot-trigger") &&
+          button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0);
       const byLabel = buttons.find((button) => {
         const label = button.getAttribute("aria-label") || button.getAttribute("title") || "";
         return MIC_LABEL.test(label);
@@ -707,8 +726,24 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
       }
     }
 
+    // 挂载几何校验：previousElementSibling 相同不代表挂对了——锚点本身可能认错。
+    // 横向紧贴锚点右侧、纵向同行才认为挂载位置正确。
+    function mountedBeside(node, anchor) {
+      if (!node.isConnected || !anchor.isConnected) return false;
+      const a = anchor.getBoundingClientRect();
+      const n = node.getBoundingClientRect();
+      if (a.width === 0 || n.width === 0) return false;
+      return Math.abs(n.top - a.top) <= 48 && Math.abs(n.left - a.right) <= 96;
+    }
+
     function mountTrigger() {
       if (disposed) return;
+      // 启动早期 composer 还没渲染：什么都不做——不撤节点、不闪烁、不走兜底。
+      // 持续等待由 readyRetryTimer / ctx.onScan 驱动，直到 composerReady()。
+      if (!composerReady()) {
+        startReadyRetry();
+        return;
+      }
       // 之前走过兜底动作槽时：动作槽的注册无法撤销，DOM 按钮若再挂会出现两份。
       // 但锚点可能只是当时没渲染出来——所以这里不直接 return，而是先试探锚点：
       // 这次能认出来，说明环境已就绪，提示用户重载一次以切换到正确的位置；
@@ -724,11 +759,15 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
       // 优先排在「麦克风 → 截图」之后；两个都认不到才退回模型选择器左侧的老位置。
       const anchor = findSlotAnchor() || findModelButton();
       if (!anchor || !anchor.parentElement) {
+        // composer 还没渲染出来（编辑器都找不到）时不动已有节点：可能是
+        // 界面短暂重建，撤了再挂反而闪烁；节点已不在文档里才走兜底。
+        if (triggerNode && triggerNode.isConnected) return;
         removeTrigger();
         scheduleFallback();
         return;
       }
-      if (triggerNode && triggerNode.isConnected && triggerNode.previousElementSibling === anchor) {
+      if (triggerNode && triggerNode.isConnected && triggerNode.previousElementSibling === anchor &&
+          mountedBeside(triggerNode, anchor)) {
         sweepStrayTriggers(triggerNode);
         return;
       }
@@ -760,14 +799,46 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
       applyButton();
     }
 
-    // 认不到模型选择器时退回 Codex++ 的动作槽，入口不会整个消失。
-    // 注册前最后再试一次锚点（页面刷新后 composer 常晚于 3 秒才渲染）；
-    // 命中就挂 DOM 按钮并放弃动作槽，避免"永久 fallback"锁死正确位置。
+    // composer 是否真正渲染完成（实测结构：ProseMirror 编辑器位于
+    // [data-codex-composer-root] 内）。启动早期两者都不存在，此时必须等待，
+    // 不能做锚点匹配，更不能走兜底动作槽——那是挂错位置的根源。
+    function composerReady() {
+      return !!(findEditor() && document.querySelector("[data-codex-composer-root]"));
+    }
+
+    // composer 未就绪期间的等待循环：每 500ms 试一次挂载，挂好或插件卸载即停。
+    // 只等待，不降级——兜底动作槽只在 composer 就绪但锚点长期缺失时才允许。
+    function startReadyRetry() {
+      if (readyRetryTimer || fallbackInstalled || disposed) return;
+      readyRetryTimer = window.setInterval(() => {
+        if (disposed || fallbackInstalled) { stopReadyRetry(); return; }
+        if (composerReady()) {
+          stopReadyRetry();
+          mountTrigger();
+        }
+      }, 500);
+    }
+
+    function stopReadyRetry() {
+      if (readyRetryTimer) {
+        window.clearInterval(readyRetryTimer);
+        readyRetryTimer = null;
+      }
+    }
+
+    // 只有 composer 已就绪、但锚点长期认不到（Codex 改版）才退回 Codex++ 的
+    // 动作槽。composer 没渲染出来时永远不降级——3 秒兜底是挂错位置的根源，
+    // 现在改为 20 秒宽限且注册前最后一刻仍会先试挂载。
     function scheduleFallback() {
       if (fallbackTimer || fallbackInstalled || triggerNode || disposed) return;
       fallbackTimer = window.setTimeout(() => {
         fallbackTimer = null;
         if (disposed || triggerNode) return;
+        // 兜底前最后一道闸：composer 若还没就绪，继续等待而不是降级。
+        if (!composerReady()) {
+          startReadyRetry();
+          return;
+        }
         const anchor = findSlotAnchor() || findModelButton();
         if (anchor && anchor.parentElement) {
           mountTrigger();
@@ -784,7 +855,7 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
         } catch (error) {
           fail(error);
         }
-      }, 3000);
+      }, 20000);
     }
 
     // ---- 增强 ----
@@ -1612,6 +1683,7 @@ Return ONLY the enhanced prompt as plain text. No markdown fences around the who
       window.addEventListener("scroll", reflow, true);
       return () => {
         disposed = true;
+        stopReadyRetry();
         window.removeEventListener("resize", reflow);
         window.removeEventListener("scroll", reflow, true);
         // 状态收尾：中断在途请求、清掉定时器与气泡，不留残留状态。
